@@ -24,7 +24,7 @@ class MetricTracker:
         Reset all metrics after epoch end.
         """
         for col in self._data.columns:
-            self._data[col].values[:] = 0
+            self._data[col] = 0.0
 
     def update(self, key, value, n=1):
         """
@@ -35,6 +35,8 @@ class MetricTracker:
             value (float): metric value on the batch.
             n (int): how many times to count this value.
         """
+        if hasattr(value, "item"):  # tenseur torch -> nombre Python
+            value = value.item()
         # if self.writer is not None:
         #     self.writer.add_scalar(key, value)
         self._data.loc[key, "total"] += value * n
