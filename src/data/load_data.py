@@ -12,6 +12,6 @@ def load_data(data_dir="../../data/raw"):
         keep_default_na=False,
     )
 
-    calendar = pd.read_csv(f"{data_dir}/calendar.csv/calendar.csv")
+    calendar = pd.read_csv(f"{data_dir}/calendar.csv")
 
     return diary, metadata, calendar
