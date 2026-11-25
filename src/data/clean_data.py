@@ -1,7 +1,6 @@
-"""Nettoyage des données brutes.
+"""Cleaning of the raw data.
 
-Même que 02_cleaning.ipynb avec des fonctions et ajoute le merge avec metadata.
-
+Same as 02_cleaning.ipynb, written as functions, plus the merge with metadata.
 """
 import numpy as np
 import pandas as pd
@@ -21,15 +20,15 @@ META_COLS = [
 
 
 def _drop_unnamed(df):
-    """Retire les colonnes d'index sauvegardées par erreur (« Unnamed: 0 »)."""
+    """Drops index columns saved by mistake ("Unnamed: 0")."""
     return df.loc[:, ~df.columns.astype(str).str.startswith("Unnamed")]
 
 
 def complete_missing_days(diary):
-    """Ajoute une ligne pour chaque jour manquant (du jour 0 au dernier jour).
+    """Adds a row for each missing day (from day 0 to the last day).
 
-    Les lignes ajoutées ont bleeding_type = "not reported", added_line = True,
-    et NaN pour toutes les autres colonnes.
+    Added rows have bleeding_type = "not reported", added_line = True,
+    and NaN for all other columns.
     """
     df = _drop_unnamed(diary).copy()
 
@@ -59,7 +58,7 @@ def complete_missing_days(diary):
 
 
 def normalize_bleeding_type(df):
-    """Cases vides (ou espaces) de bleeding_type -> "not reported"."""
+    """Empty (or whitespace) bleeding_type cells -> "not reported"."""
     df = df.copy()
     df["bleeding_type"] = (
         df["bleeding_type"].replace(r"^\s*$", np.nan, regex=True).fillna(NOT_REPORTED)
@@ -74,14 +73,14 @@ def add_bleeding_and_onsets(
     window_after=4,
     min_bleeding_in_window=2,
 ):
-    """Ajoute is_bleeding, is_onset et days_since_onset.
+    """Adds is_bleeding, is_onset and days_since_onset.
 
-    Un début (onset) est un nouvel épisode de saignement :
-    - le premier jour du journal s'il saigne (vrai début possiblement plus tôt) ;
-    - sinon, s'il y a au moins `min_bleeding_in_window` jours de saignement dans
-      [jour - window_before, jour + window_after] et au moins `min_cycle_length`
-      jours depuis le début précédent.
-    "not reported" compte comme "pas de saignement".
+    An onset is a new bleeding episode:
+    - the first day of the diary if bleeding (real onset possibly earlier);
+    - otherwise, if there are at least `min_bleeding_in_window` bleeding days in
+      [day - window_before, day + window_after] and at least `min_cycle_length`
+      days since the previous onset.
+    "not reported" counts as "no bleeding".
     """
     df = df.sort_values(["participant_id", "diary_day"]).reset_index(drop=True)
     df["is_bleeding"] = df["bleeding_type"].isin(BLEEDING_CATEGORIES)
@@ -118,26 +117,87 @@ def add_bleeding_and_onsets(
     return df
 
 
+def _to_hour(s):
+    """String ('23:30' or '2024-01-01 23:30:00') -> decimal hour (NaN if invalid)."""
+    t = pd.to_datetime(s, errors="coerce", format="mixed")
+    return t.dt.hour + t.dt.minute / 60
+
+
+def _to_bool(s):
+    """'True'/'False' (text or bool) -> nullable boolean; anything else -> NA."""
+    return (
+        s.astype(str).str.lower().map({"true": True, "false": False}).astype("boolean")
+    )
+
+
+def clean_sleep(df):
+    """Adds sleeping_hours = (end - start) % 24 and drops sleeping_start/end.
+
+    The modulo 24 handles crossing midnight (23h -> 7h = 8h);
+    NaN if start or end is missing.
+    """
+    df = df.copy()
+    start = _to_hour(df["sleeping_start"])
+    end = _to_hour(df["sleeping_end"])
+    df["sleeping_hours"] = (end - start) % 24
+    return df.drop(columns=["sleeping_start", "sleeping_end"])
+
+
+def clean_temperature(df, low=35, high=39):
+    """Cleans the temperature.
+
+    - text -> number (decimal comma accepted);
+    - temperature_forget_to_measure and temperature_bad -> booleans;
+    - "forgot" reported but a temperature is present -> forget set to False;
+    - temperature "bad" AND outside [low, high] -> NaN;
+    - drops temperature_measured_at.
+
+    Returns (df, stats); stats only contains aggregates.
+    """
+    df = df.copy()
+    df["temperature"] = pd.to_numeric(
+        df["temperature"].astype(str).str.replace(",", "."), errors="coerce"
+    )
+
+    forget_col = "temperature_forget_to_measure"
+    df[forget_col] = _to_bool(df[forget_col])
+    forget = df[forget_col].fillna(False).astype(bool)
+    has_temp = df["temperature"].notna()
+    df.loc[forget & has_temp, forget_col] = False
+
+    df["temperature_bad"] = _to_bool(df["temperature_bad"])
+    bad = df["temperature_bad"].fillna(False).astype(bool)
+    outlier = has_temp & ~df["temperature"].between(low, high)
+    df.loc[bad & outlier, "temperature"] = np.nan
+
+    df = df.drop(columns=["temperature_measured_at"], errors="ignore")
+    return df, {"n_temp_outliers_masked": int((bad & outlier).sum())}
+
+
 def merge_metadata(diary, metadata, meta_cols=META_COLS):
-    """Ajoute les colonnes de metadata (une ligne par participante) au diary."""
+    """Adds the metadata columns (one row per participant) to the diary."""
     metadata = _drop_unnamed(metadata)
     cols = [c for c in meta_cols if c in metadata.columns]
     return diary.merge(
         metadata[["participant_id"] + cols],
         on="participant_id",
         how="left",
-        validate="many_to_one",  # erreur si une participante apparaît 2x dans metadata
+        validate="many_to_one",  # error if a participant appears twice in metadata
     )
 
 
-def clean(diary, metadata, onset_params=None):
-    """Pipeline complet : jours manquants -> bleeding_type -> débuts -> merge metadata.
+def clean(diary, metadata, onset_params=None, temp_bounds=(35, 39)):
+    """Full pipeline: missing days -> bleeding_type -> onsets
+    -> sleep -> temperature -> merge metadata.
 
-    Renvoie (cleaned_diary, merged, stats).
+    Returns (cleaned_diary, merged, stats).
     """
     diary, stats = complete_missing_days(diary)
     diary = normalize_bleeding_type(diary)
     diary = add_bleeding_and_onsets(diary, **(onset_params or {}))
+    diary = clean_sleep(diary)
+    diary, temp_stats = clean_temperature(diary, *temp_bounds)
+    stats.update(temp_stats)
     merged = merge_metadata(diary, metadata)
     stats["n_participants"] = int(diary["participant_id"].nunique())
     stats["n_onsets"] = int(diary["is_onset"].sum())

@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
+# TODO maybe to remove? should be placed in the load
 # "None"/"none" (pas de saignement) restent du texte ;
 # seules les cases vides deviennent NaN
 READ_KWARGS = dict(keep_default_na=False, na_values=[""])
@@ -12,7 +13,7 @@ PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 
 
 def load_data(data_dir=RAW_DIR, version="raw"):
-    """Charge les 3 tables (diary, metadata, calendar), brutes ou nettoyées."""
+    """Load 3 tables, raw or processed."""
     data_dir = Path(data_dir)
 
     if version == "raw":
@@ -28,12 +29,23 @@ def load_data(data_dir=RAW_DIR, version="raw"):
         calendar = pd.read_csv(data_dir / "cleaned_calendar.csv", index_col=0)
 
     else:
-        raise ValueError(f"version doit être 'raw' ou 'processed', pas {version!r}")
+        raise ValueError(f"Version must be 'raw' or 'processed', not {version!r}")
 
     return diary, metadata, calendar
 
 
 def load_merged(data_dir=PROCESSED_DIR):
-    """Charge la table nettoyée diary + metadata (1 ligne = participante x jour)."""
+    """Load processed table diary + metadata (1 line = participant x day)."""
     path = Path(data_dir) / "cleaned_merged.csv"
     return pd.read_csv(path, index_col=0, **READ_KWARGS)
+
+
+def save_processed(out_dir, diary, metadata, calendar, merged):
+    """Saves 4 processed tables (read by load_data / load_merged)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    diary.to_csv(out_dir / "cleaned_diary.csv")
+    metadata.to_csv(out_dir / "cleaned_metadata.csv")
+    calendar.to_csv(out_dir / "cleaned_calendar.csv")
+    merged.to_csv(out_dir / "cleaned_merged.csv")
+    return out_dir
