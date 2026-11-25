@@ -8,6 +8,8 @@ pandas
 wandb
 comet_ml
 hydra-core
+scipy==1.17.1
+skicitlearn=1.9.1
 
 black
 isort
