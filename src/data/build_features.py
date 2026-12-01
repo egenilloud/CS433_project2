@@ -8,13 +8,13 @@ the split, with population_mean() and add_expected().
 import numpy as np
 import pandas as pd
 
-# Expected cycle length: default parameters (TODO = decision pending)
+# Expected cycle length: default parameters
 CYCLE_PARAMS = dict(
-    max_not_reported_frac=0.2,  # TODO cycle is reliable if <= 20% of days are "not reported"
+    max_not_reported_frac=0.2,  # cycle is reliable if <= 20% of days are "not reported"
     exclude_truncated_first=True,  # 1st cycle unreliable if the diary starts mid-bleeding
-    agg="mean",  # TODO "mean" or "median" of reliable cycles
-    min_reliable_cycles=2,  # TODO reliable cycles needed to trust the measurement alone
-    max_diff_reported=4,  # TODO otherwise: max gap (days) measured vs reported
+    agg="mean",  # "mean" or "median" of reliable cycles ?
+    min_reliable_cycles=2,  # reliable cycles needed to trust the measurement alone
+    max_diff_reported=4,  # otherwise: max gap (days) measured vs reported
 )
 
 RECENT_SYMPTOMS = ["cramps", "headache", "tender_breasts"]
@@ -26,8 +26,8 @@ BASE_NUM = [
     "is_bleeding",
     "added_line",
     "reported_cycle_length_days",
-    "age_years",
-    "bmi",
+    # "age_years",
+    # "bmi",
 ]
 BASE_CAT = []  # gender_recorded removed (single value)
 
