@@ -1,0 +1,58 @@
+{
+    "model": "Random Forest",
+    "configuration": "RF optimal",
+    "parameters": {
+        "n_estimators": 500,
+        "max_depth": 5,
+        "min_samples_leaf": 1,
+        "max_features": 0.3,
+        "class_weight": null
+    },
+    "threshold": 0.3,
+    "threshold_criterion": "f1",
+    "calibration": null,
+    "random_state": 0,
+    "horizon": 7,
+    "use_groups": [
+        "mucus",
+        "symptoms"
+    ],
+    "test_fold": 0,
+    "features": [
+        "days_since_onset",
+        "expected_cycle",
+        "days_to_expected",
+        "is_bleeding",
+        "added_line",
+        "reported_cycle_length_days",
+        "age_years",
+        "bmi",
+        "cramps",
+        "headache",
+        "tender_breasts",
+        "cramps_last3",
+        "headache_last3",
+        "tender_breasts_last3",
+        "cervical_mucus_quality"
+    ],
+    "numeric_features": [
+        "days_since_onset",
+        "expected_cycle",
+        "days_to_expected",
+        "is_bleeding",
+        "added_line",
+        "reported_cycle_length_days",
+        "age_years",
+        "bmi",
+        "cramps",
+        "headache",
+        "tender_breasts",
+        "cramps_last3",
+        "headache_last3",
+        "tender_breasts_last3"
+    ],
+    "categorical_features": [
+        "cervical_mucus_quality"
+    ],
+    "population_mean": 27.723214285714285
+}
