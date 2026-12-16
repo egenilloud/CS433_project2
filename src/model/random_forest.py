@@ -1,15 +1,15 @@
-"""Random Forest : prédire le début des règles dans les HORIZON prochains jours.
+"""Random Forest: predict the start of a period within the next HORIZON days.
 
-Ce fichier contient tout ce qui concerne le MODÈLE :
-    1. split_train_test        -> prépare X / y et les folds (par participante)
-    2. make_rf                 -> construit le pipeline (preprocessing + RF)
-    3. cv_predict              -> prédictions "out-of-fold" en validation croisée
-    4. search_hyperparameters  -> recherche aléatoire d'hyperparamètres
-    5. importances             -> importance des features (impureté / permutation)
-    6. baseline calendrier     -> score de référence sans apprentissage
+This file contains everything related to the MODEL:
+    1. split_train_test        -> prepares X / y and the folds (by participant)
+    2. make_rf                 -> builds the pipeline (preprocessing + RF)
+    3. cv_predict              -> "out-of-fold" predictions in cross-validation
+    4. search_hyperparameters  -> random hyperparameter search
+    5. importances             -> feature importance (impurity / permutation)
+    6. calendar baseline       -> reference score without any learning
 
-Les METRIQUES (PR AUC, rapports, tableaux) sont dans src/evaluation/metrics.py,
-les GRAPHIQUES dans src/evaluation/plots.py.
+The METRICS (PR AUC, reports, tables) are in src/metrics/metrics.py,
+the PLOTS in src/visualisation/plots.py.
 """
 
 from dataclasses import dataclass
@@ -36,13 +36,13 @@ INT_PARAMS = {"n_estimators", "max_depth", "min_samples_leaf", "min_samples_spli
 
 
 # --------------------------------------------------------------------------
-# 1. Données : split par participante
+# 1. Data: split by participant
 # --------------------------------------------------------------------------
 @dataclass
 class CVData:
-    """Tout ce qu'il faut pour faire la validation croisée sur le train."""
-    df: pd.DataFrame           # lignes du train dans df_model (participant_id, validation_fold, ...)
-    X_base: pd.DataFrame       # features du train, SANS days_to_expected (ajoutée par fold)
+    """Everything needed to run cross-validation on the train set."""
+    df: pd.DataFrame           # train rows of df_model (participant_id, validation_fold, ...)
+    X_base: pd.DataFrame       # train features, WITHOUT days_to_expected (added per fold)
     y: pd.Series
     num_features: list
     cat_features: list
@@ -54,7 +54,7 @@ class CVData:
 
 @dataclass
 class Split:
-    """Résultat de split_train_test."""
+    """Result of split_train_test."""
     X_train: pd.DataFrame
     X_test: pd.DataFrame
     y_train: pd.Series
@@ -62,14 +62,14 @@ class Split:
     cv: CVData
     num_features: list
     cat_features: list
-    pop_mean: float            # longueur de cycle moyenne du train
+    pop_mean: float            # mean cycle length of the train set
 
 
 def split_train_test(df_model, use_groups, temp_mask_bad=True, test_fold=0):
-    """Split par participante avec les folds du labo : `test_fold` = test, le reste = train.
+    """Per-participant split using the lab folds: `test_fold` = test, the rest = train.
 
-    days_to_expected dépend de la moyenne de population : elle est calculée sur le
-    train uniquement (puis recalculée dans chaque fold de la CV, voir iter_folds).
+    days_to_expected depends on the population mean: it is computed on the
+    train set only (then recomputed within each CV fold, see iter_folds).
     """
     num_features, cat_features = select_features(use_groups, temp_mask_bad=temp_mask_bad)
 
@@ -83,7 +83,7 @@ def split_train_test(df_model, use_groups, temp_mask_bad=True, test_fold=0):
     train_idx, test_idx = np.where(~is_test)[0], np.where(is_test)[0]
 
     ids = df_model["participant_id"]
-    assert set(ids.iloc[train_idx]).isdisjoint(ids.iloc[test_idx]), "Participante des deux côtés !"
+    assert set(ids.iloc[train_idx]).isdisjoint(ids.iloc[test_idx]), "Participant on both sides!"
 
     df_train = df_model.iloc[train_idx]
     pop_mean = population_mean(df_train)
@@ -99,18 +99,18 @@ def split_train_test(df_model, use_groups, temp_mask_bad=True, test_fold=0):
 
 
 # --------------------------------------------------------------------------
-# 2. Le modèle
+# 2. The model
 # --------------------------------------------------------------------------
 def make_rf(num_features, cat_features, select_k=None, pca_components=None,
             random_state=RANDOM_STATE, **rf_params):
-    """Pipeline : preprocessing -> [sélection info mutuelle] -> [PCA] -> RandomForest.
+    """Pipeline: preprocessing -> [mutual-information selection] -> [PCA] -> RandomForest.
 
-    Tout est dans le Pipeline : à chaque .fit(), imputation / sélection / PCA sont
-    ajustées sur les données d'entraînement uniquement (pas de fuite vers la validation).
-    `rf_params` : hyperparamètres du RF (n_estimators, max_depth, min_samples_leaf, ...).
+    Everything is inside the Pipeline: at each .fit(), imputation / selection / PCA are
+    fitted on the training data only (no leakage into validation).
+    `rf_params`: RF hyperparameters (n_estimators, max_depth, min_samples_leaf, ...).
     """
     num_steps = [("impute", SimpleImputer(strategy="median"))]
-    if pca_components is not None:                       # le scaling ne sert que pour la PCA
+    if pca_components is not None:                       # scaling is only needed for PCA
         num_steps.append(("scale", StandardScaler()))
 
     preprocess = ColumnTransformer([
@@ -134,13 +134,13 @@ def make_rf(num_features, cat_features, select_k=None, pca_components=None,
 
 
 def count_model_columns(split, **rf_params):
-    """Nombre de colonnes après preprocessing (utile pour borner `select_k`)."""
+    """Number of columns after preprocessing (useful to bound `select_k`)."""
     pre = make_rf(split.num_features, split.cat_features, **rf_params).named_steps["preprocess"]
     return pre.fit(split.X_train, split.y_train).get_feature_names_out().size
 
 
 # --------------------------------------------------------------------------
-# 3. Validation croisée
+# 3. Cross-validation
 # --------------------------------------------------------------------------
 class Fold(NamedTuple):
     fold: int
@@ -152,9 +152,9 @@ class Fold(NamedTuple):
 
 
 def iter_folds(cv):
-    """Un tour par fold : train = autres folds, validation = ce fold.
+    """One round per fold: train = the other folds, validation = this fold.
 
-    La moyenne de population est recalculée sur le train du fold (pas de fuite).
+    The population mean is recomputed on the fold's train part (no leakage).
     """
     folds = cv.folds
     for f in np.unique(folds):
@@ -170,12 +170,12 @@ def iter_folds(cv):
 
 
 def cv_predict(cv, extra_cols=("is_bleeding", "days_since_onset"), **model_kwargs):
-    """Prédictions out-of-fold : chaque ligne est prédite par un modèle qui ne l'a jamais vue.
+    """Out-of-fold predictions: each row is predicted by a model that has never seen it.
 
-    Retourne un DataFrame (fold, participant_id, y, p_rf, p_cal, + extra_cols) :
-    - p_rf  = probabilité du RF
-    - p_cal = score de la baseline calendrier (inutilisé dans le notebook RF, gardé pour la comparaison finale)
-    Les scores par fold s'obtiennent avec metrics.pr_auc_per_fold(oof, "p_rf" ou "p_cal").
+    Returns a DataFrame (fold, participant_id, y, p_rf, p_cal, + extra_cols):
+    - p_rf  = RF probability
+    - p_cal = score of the calendar baseline (unused in the RF notebook, kept for the final comparison)
+    Per-fold scores are obtained with metrics.pr_auc_per_fold(oof, "p_rf" or "p_cal").
     """
     parts = []
     for fd in iter_folds(cv):
@@ -195,11 +195,11 @@ def cv_predict(cv, extra_cols=("is_bleeding", "days_since_onset"), **model_kwarg
 
 
 # --------------------------------------------------------------------------
-# 4. Recherche d'hyperparamètres
+# 4. Hyperparameter search
 # --------------------------------------------------------------------------
 def search_hyperparameters(cv, space, n_iter=20, random_state=RANDOM_STATE):
-    """Recherche aléatoire évaluée en CV. Retourne un DataFrame trié (meilleur en premier)
-    avec les colonnes des hyperparamètres + mean, std, scores (PR AUC par fold)."""
+    """Random search evaluated with CV. Returns a sorted DataFrame (best first)
+    with the hyperparameter columns + mean, std, scores (PR AUC per fold)."""
     rows = []
     for params in ParameterSampler(space, n_iter=n_iter, random_state=random_state):
         scores = pr_auc_per_fold(cv_predict(cv, **params))
@@ -208,8 +208,8 @@ def search_hyperparameters(cv, space, n_iter=20, random_state=RANDOM_STATE):
 
 
 def best_params_from(res, space):
-    """Hyperparamètres de la 1re ligne de `res`, en types Python propres
-    (max_depth=None devient NaN dans le DataFrame, les entiers deviennent des floats)."""
+    """Hyperparameters of the 1st row of `res`, as clean Python types
+    (max_depth=None becomes NaN in the DataFrame, integers become floats)."""
     row, params = res.iloc[0], {}
     for k in space:
         v = row[k]
@@ -224,11 +224,11 @@ def best_params_from(res, space):
 
 
 # --------------------------------------------------------------------------
-# 5. Importance des features
+# 5. Feature importance
 # --------------------------------------------------------------------------
 def impurity_importance(model, cat_features):
-    """feature_importances_ du RF (modèle SANS PCA ni sélection). Les colonnes one-hot
-    d'une même variable catégorielle sont additionnées."""
+    """RF feature_importances_ (model WITHOUT PCA or selection). The one-hot columns
+    of the same categorical variable are summed."""
     names = model.named_steps["preprocess"].get_feature_names_out()
     imp = pd.Series(model.named_steps["clf"].feature_importances_, index=names)
 
@@ -243,8 +243,8 @@ def impurity_importance(model, cat_features):
 
 
 def cv_permutation_importance(cv, n_repeats=10, random_state=RANDOM_STATE, **model_kwargs):
-    """Importance par permutation sur les folds de validation (le test n'est pas touché).
-    Retourne un DataFrame (variable x fold) : baisse de PR AUC quand on mélange la variable."""
+    """Permutation importance on the validation folds (the test set is untouched).
+    Returns a DataFrame (variable x fold): drop in PR AUC when the variable is shuffled."""
     cols = []
     for fd in iter_folds(cv):
         model = make_rf(cv.num_features, cv.cat_features, **model_kwargs).fit(fd.X_tr, fd.y_tr)
@@ -255,14 +255,14 @@ def cv_permutation_importance(cv, n_repeats=10, random_state=RANDOM_STATE, **mod
 
 
 # --------------------------------------------------------------------------
-# 6. Baseline calendrier (aucun apprentissage)
+# 6. Calendar baseline (no learning)
 # --------------------------------------------------------------------------
 def calendar_score(X):
-    """Plus la date attendue des règles est proche, plus le score est haut."""
+    """The closer the expected period date, the higher the score."""
     dte = X["days_to_expected"]
     return -dte.fillna(dte.max())
 
 
 def calendar_prediction(X, horizon):
-    """1 si les règles sont attendues dans `horizon` jours ou moins."""
+    """1 if the period is expected within `horizon` days or less."""
     return (X["days_to_expected"] <= horizon).astype(int)
