@@ -103,6 +103,7 @@ ML_env/
 .mypy_cache/
 
 # input data, saved log, checkpoints, hydra outputs
+/data
 /data/raw/
 /data/processed/
 /data/example/
@@ -116,3 +117,4 @@ outputs/
 .vscode/
 .idea/
 __MACOSX/
+.DS_Store

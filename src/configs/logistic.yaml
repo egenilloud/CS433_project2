@@ -1,0 +1,52 @@
+# Full pipeline: loading -> cleaning -> calendar -> features -> logistic regression
+# Usage : python train.py
+# Override example: python train.py features.horizon=3 "features.use_groups=[mucus]"
+seed: 1
+
+data:
+  raw_dir: data/raw              # relative to the project root
+  processed_dir: data/processed
+  from_processed: false          # true = skip cleaning, read cleaned_merged.csv
+  save_processed: true           # write the cleaned tables to processed_dir
+
+cleaning:
+  onset:                         # onset definition (clean_data.add_bleeding_and_onsets)
+    min_cycle_length: 14
+    window_before: 0
+    window_after: 4
+    min_bleeding_in_window: 2
+  temp_bounds: [35, 39]          # "bad" temperature outside these bounds -> NaN
+
+calendar_analysis:               # 03_calendar: measured vs reported
+  min_cycles: 2
+  tolerances: [1, 2, 3, 5]
+  only_complete: false
+
+features:
+  horizon: 7                     # target = onset in the next `horizon` days
+  use_groups: [mucus, symptoms]  # temperature, symptoms, mucus, digestion, sleep
+  only_complete: true            # true = participants with no missing day
+  temp_mask_bad: true
+  cycle_params:                  # see build_features.CYCLE_PARAMS
+    max_not_reported_frac: 0.2
+    exclude_truncated_first: true
+    agg: mean
+    min_reliable_cycles: 2
+    max_diff_reported: 4
+  row_filters:                   # to be discussed, disabled for now
+    drop_bleeding: false
+    drop_added: false
+    drop_before_first_onset: false
+
+split:
+  test_fold: 0                   # lab fold kept as the test set
+
+model:
+  C: 1.0
+  class_weight: balanced
+  max_iter: 1000
+  num_impute: median
+
+evaluation:
+  run_test: true                 # only enable once the configuration is chosen (CV)
+  threshold: 0.5
