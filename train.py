@@ -39,6 +39,7 @@ from src.trainer.tabular import (
     fit_final,
     get_coefficients,
 )
+from src.model.train_mlp import run_mlp_pipeline
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
