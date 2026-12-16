@@ -1,0 +1,12 @@
+import sys
+from pathlib import Path
+
+# remonte les dossiers jusqu'à trouver celui qui contient src/
+ROOT = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "src").is_dir())
+sys.path.insert(0, str(ROOT))
+
+from src.evaluation.plots import horizon_table, plot_horizon_comparison
+
+csv = ROOT / "outputs" / "metrics" / "results_folds.csv"
+plot_horizon_comparison(csv, ROOT / "outputs" / "figures" / "horizon_comparison.png")
+print(horizon_table(csv))
