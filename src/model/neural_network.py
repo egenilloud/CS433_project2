@@ -32,3 +32,6 @@ class NeuralNetwork(nn.Module):
 
     def predict_proba(self, x):
         return torch.sigmoid(self.forward(x))
+
+
+    

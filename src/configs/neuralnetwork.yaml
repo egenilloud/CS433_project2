@@ -1,0 +1,24 @@
+mlp:
+  batch_size: 64
+  max_epochs: 50
+  threshold_fold: 1
+
+  baseline:
+    hidden_dims: [64, 32]
+    dropout: 0.2
+    learning_rate: 0.001
+
+  higher_dropout:
+    hidden_dims: [64, 32]
+    dropout: 0.5
+    learning_rate: 0.001
+
+  smaller:
+    hidden_dims: [32, 16]
+    dropout: 0.2
+    learning_rate: 0.001
+
+  combined:
+    hidden_dims: [32, 16]
+    dropout: 0.5
+    learning_rate: 0.0005
