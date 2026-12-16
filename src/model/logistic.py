@@ -6,7 +6,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 
-def make_logistic(num_features, cat_features, C=1.0, class_weight="balanced"):
+def make_logistic_model(num_features, cat_features, C=1.0, class_weight="balanced"):
     """Impute + scale numeric features, one-hot encode categorical ones."""
     preprocess = ColumnTransformer(
         [

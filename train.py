@@ -1,165 +1,231 @@
-"""Single entry point of the project.
+"""Compare four models using the project's participant folds.
 
-TODO: add new changes once implemented
-Runs: loading -> cleaning -> calendar analysis -> features
--> logistic regression (cross-validation, test, coefficients).
-
-Usage (from the project root):
-    python train.py
-    python train.py features.horizon=3 data.from_processed=true
-
-Results (metrics.json, coefficients.csv, model, log) are written to the
-Hydra output folder (outputs/<date>/<time>/).
-Only aggregates are printed, never participant rows.
+python train.py evaluation.run_test=false
+python train.py evaluation.run_test=true
+python train.py +models=[rf] evaluation.run_test=false
 """
 import json
-import logging
-import warnings
 from pathlib import Path
 
 import hydra
 import joblib
 import numpy as np
+import pandas as pd
+import torch
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import OmegaConf
+from sklearn.metrics import (
+    average_precision_score, precision_recall_curve, precision_recall_fscore_support,
+    roc_auc_score,
+)
+from torch.utils.data import DataLoader, TensorDataset
 
 from src.data.build_features import (
-    build_model_table,
-    filter_rows,
-    make_design_matrix,
-    select_features,
-    split_by_fold,
+    add_expected, build_model_table, filter_rows, make_design_matrix,
+    population_mean, select_features, split_by_fold,
 )
 from src.data.clean_data import clean
 from src.data.load_data import load_data, load_merged, save_processed
-from src.model.calendar import compare_cycle_lengths, cycle_length_agreement
-from src.trainer.tabular import (
-    cross_validate,
-    evaluate_on_test,
-    fit_final,
-    get_coefficients,
-)
-from src.model.train_mlp import run_mlp_pipeline
-
-warnings.filterwarnings("ignore", category=UserWarning)
+from src.model.boosting import make_boosting
+from src.model.logistic import make_logistic_model
+from src.model.neural_network import NeuralNetwork
+from src.model.random_forest import make_rf
+from src.trainer.tabular import get_coefficients
 
 ROOT = Path(__file__).resolve().parent
-log = logging.getLogger(__name__)
+MODELS = ("logistic", "boosting", "nn", "rf")
 
 
-def _log_section(title, values):
-    log.info("=== %s ===", title)
-    for key, value in values.items():
-        log.info(
-            "  %s : %s", key, round(value, 4) if isinstance(value, float) else value
-        )
-
-
-@hydra.main(version_base=None, config_path="src/configs", config_name="logistic")
-def main(config):
-    """Runs the full pipeline from the Hydra config (src/configs/logistic.yaml)."""
-    np.random.seed(config.seed)
-    output_dir = Path(HydraConfig.get().runtime.output_dir)
-    cfg = OmegaConf.to_container(config, resolve=True)
-
-    # 1. Loading + cleaning
-    if cfg["data"]["from_processed"]:
-        merged = load_merged(ROOT / cfg["data"]["processed_dir"])
+def prepare(cfg):
+    data = cfg["data"]
+    processed = ROOT / data["processed_dir"]
+    if data["from_processed"]:
+        merged = load_merged(processed)
     else:
-        diary, metadata, calendar = load_data(ROOT / cfg["data"]["raw_dir"], "raw")
-        cleaned_diary, merged, clean_stats = clean(
-            diary,
-            metadata,
-            onset_params=cfg["cleaning"]["onset"],
+        diary, metadata, calendar = load_data(ROOT / data["raw_dir"], "raw")
+        cleaned, merged, _ = clean(
+            diary, metadata, onset_params=cfg["cleaning"]["onset"],
             temp_bounds=tuple(cfg["cleaning"]["temp_bounds"]),
         )
-        _log_section("Cleaning", clean_stats)
-        if cfg["data"]["save_processed"]:
-            out = save_processed(
-                ROOT / cfg["data"]["processed_dir"],
-                cleaned_diary,
-                metadata,
-                calendar,
-                merged,
-            )
-            log.info("Cleaned tables written to %s", out)
+        if data["save_processed"]:
+            save_processed(processed, cleaned, metadata, calendar, merged)
 
-    # 2. Calendar: measured vs reported cycle length
-    comparison = compare_cycle_lengths(merged)
-    calendar_stats = cycle_length_agreement(comparison, **cfg["calendar_analysis"])
-    _log_section("Calendar (measured vs reported)", calendar_stats)
-
-    # 3. Model table: types, cycles, signals, target
     feat = cfg["features"]
-    df_model, cycle_summary = build_model_table(
-        merged,
-        horizon=feat["horizon"],
-        cycle_params=feat["cycle_params"],
-        temp_mask_bad=feat["temp_mask_bad"],
-        only_complete=feat["only_complete"],
+    frame, _ = build_model_table(
+        merged, horizon=feat["horizon"], cycle_params=feat["cycle_params"],
+        temp_mask_bad=feat["temp_mask_bad"], only_complete=feat["only_complete"],
     )
-    df_model = filter_rows(df_model, **feat["row_filters"])
-    _log_section("Cycles", cycle_summary)
-    log.info(
-        "Model table: %d rows, %d participants, positive target %.3f",
-        len(df_model),
-        df_model["participant_id"].nunique(),
-        df_model["target"].mean(),
-    )
+    frame = filter_rows(frame, **feat["row_filters"]).reset_index(drop=True)
+    nums, cats = select_features(feat["use_groups"], temp_mask_bad=feat["temp_mask_bad"])
+    X, y, groups = make_design_matrix(frame, nums, cats)
+    if frame[["participant_id", "validation_fold"]].isna().any().any():
+        raise ValueError("Missing participant or fold.")
+    if frame.groupby("participant_id").validation_fold.nunique().max() != 1:
+        raise ValueError("A participant appears in multiple folds.")
+    if not y.isin([0, 1]).all():
+        raise ValueError("Expected a complete binary target.")
+    dev, test = split_by_fold(frame, cfg["split"]["test_fold"])
+    if not len(test) or not len(dev) or set(groups.iloc[dev]) & set(groups.iloc[test]):
+        raise ValueError("Invalid participant split.")
+    return frame, X, y.astype(int), nums, cats, np.asarray(dev), np.asarray(test)
 
-    # 4. Features + split by participant
-    num_features, cat_features = select_features(
-        feat["use_groups"], temp_mask_bad=feat["temp_mask_bad"]
-    )
-    log.info("Numerical: %s", num_features)
-    log.info("Categorical: %s", cat_features)
-    X, y, groups = make_design_matrix(df_model, num_features, cat_features)
-    train_idx, test_idx = split_by_fold(df_model, cfg["split"]["test_fold"])
-    log.info(
-        "Participants train / test: %d / %d",
-        groups.iloc[train_idx].nunique(),
-        groups.iloc[test_idx].nunique(),
-    )
 
-    # 5. Cross-validation on the train folds
-    model_params = cfg["model"]
-    cv_metrics = cross_validate(
-        df_model.iloc[train_idx],
-        X.iloc[train_idx],
-        y.iloc[train_idx],
-        num_features,
-        cat_features,
-        **model_params,
-    )
-    _log_section("Cross-validation (PR AUC)", cv_metrics)
-    metrics = {"calendar_analysis": calendar_stats, "cv": cv_metrics}
+def tensor(matrix):
+    if hasattr(matrix, "toarray"):
+        matrix = matrix.toarray()
+    return torch.tensor(np.asarray(matrix), dtype=torch.float32)
 
-    # 6. Final model + evaluation on the test fold
-    model, _, X_test, pop_mean = fit_final(
-        df_model, X, y, train_idx, test_idx, num_features, cat_features, **model_params
-    )
-    log.info("Population mean (train): %.1f days", pop_mean)
-    if cfg["evaluation"]["run_test"]:
-        test_metrics, reports = evaluate_on_test(
-            model,
-            X_test,
-            y.iloc[test_idx],
-            horizon=feat["horizon"],
-            threshold=cfg["evaluation"]["threshold"],
+
+def fit_nn(X, y, preprocess, params):
+    features = tensor(preprocess.fit_transform(X, y))
+    labels = tensor(y.to_numpy())
+    architecture = dict(input_dim=features.shape[1], hidden_dims=params["hidden_dims"],
+                        dropout=params["dropout"])
+    net = NeuralNetwork(**architecture)
+    loader = DataLoader(TensorDataset(features, labels),
+                        batch_size=params["batch_size"], shuffle=True)
+    optimizer = torch.optim.Adam(net.parameters(), lr=params["lr"])
+    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(1 - labels).sum() / labels.sum())
+    net.train()
+    for _ in range(params["epochs"]):
+        for inputs, targets in loader:
+            optimizer.zero_grad()
+            loss = loss_fn(net(inputs), targets)
+            loss.backward()
+            optimizer.step()
+    net.eval()
+    return preprocess, net, architecture
+
+
+def fit(name, X, y, nums, cats, cfg):
+    if y.nunique() != 2:
+        raise ValueError("A training split has only one class.")
+    np.random.seed(cfg["seed"])
+    torch.manual_seed(cfg["seed"])
+    if name == "rf":
+        model = make_rf(nums, cats, **cfg["rf_params"])
+    elif name == "boosting":
+        model = make_boosting(nums, cats, **cfg.get("boosting_params", {}))
+    else:
+        model_params = cfg["model"]
+        max_iter = model_params.get("max_iter")
+        model = make_logistic_model(
+            nums,
+            cats,
+            C=model_params.get("C", 1.0),
+            class_weight=model_params.get("class_weight", "balanced"),
         )
-        _log_section(f"Test (fold {cfg['split']['test_fold']})", test_metrics)
-        log.info("Logistic regression:\n%s", reports["logistic"])
-        log.info("Calendar (days_to_expected <= horizon):\n%s", reports["calendar"])
-        metrics["test"] = test_metrics
+        if name == "logistic" and max_iter is not None:
+            model.set_params(clf__max_iter=max_iter)
+        if name == "nn":
+            return fit_nn(X, y, model.named_steps["preprocess"], cfg["nn_params"])
+    return model.fit(X, y)
 
-    # 7. Coefficients + saving
-    coefs = get_coefficients(model)
-    log.info("Coefficients:\n%s", coefs.round(3).to_string())
-    coefs.to_csv(output_dir / "coefficients.csv", header=["coef"])
-    joblib.dump(model, output_dir / "logistic_model.joblib")
-    with open(output_dir / "metrics.json", "w") as f:
-        json.dump(metrics, f, indent=2)
-    log.info("Results written to %s", output_dir)
+
+def predict(name, model, X):
+    if name == "nn":
+        preprocess, net, _ = model
+        with torch.no_grad():
+            return net.predict_proba(tensor(preprocess.transform(X))).numpy().reshape(-1)
+    return model.predict_proba(X)[:, 1]
+
+
+def best_threshold(y, probabilities):
+    precision, recall, thresholds = precision_recall_curve(y, probabilities)
+    f1 = 2 * precision * recall / np.maximum(precision + recall, 1e-15)
+    return float(thresholds[np.argmax(f1[:-1])])
+
+
+def evaluate(y, probabilities, threshold):
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        y, probabilities >= threshold, average="binary", zero_division=0,
+    )
+    return dict(test_ap=average_precision_score(y, probabilities),
+                test_roc_auc=roc_auc_score(y, probabilities),
+                precision=precision, recall=recall, f1=f1, prevalence=y.mean())
+
+
+@hydra.main(version_base=None, config_path="src/configs", config_name="comparison")
+def main(config):
+    cfg = OmegaConf.to_container(config, resolve=True)
+    names = cfg.get("models", list(MODELS))
+    if not isinstance(names, list) or not names or not set(names) <= set(MODELS):
+        raise ValueError(f"Specify a list from {MODELS}")
+    cfg["models"] = names
+    out = Path(HydraConfig.get().runtime.output_dir)
+    OmegaConf.save(OmegaConf.create(cfg), out / "settings.yaml")
+    print("Output directory:", out)
+    frame, X, y, nums, cats, dev, test = prepare(cfg)
+    print("Rows:", len(frame), "Participants:", frame["participant_id"].nunique(),
+          "Development participants:", frame.iloc[dev]["participant_id"].nunique(),
+          "Test rows:", len(test))
+    print("Numeric:", nums, "Categorical:", cats)
+    if "rf" in names:
+        print("RF settings:", cfg["rf_params"])
+    folds = frame.iloc[dev]["validation_fold"].to_numpy()
+    if len(np.unique(folds)) < 2:
+        raise ValueError("Need at least two development folds.")
+    oof = {name: np.full(len(dev), np.nan) for name in names}
+    scores = []
+    for fold in np.unique(folds):
+        mask = folds == fold
+        train, valid = dev[~mask], dev[mask]
+        if y.iloc[valid].nunique() != 2:
+            raise ValueError(f"Validation fold {fold} needs both classes.")
+        mean = population_mean(frame.iloc[train])
+        X_train = add_expected(X.iloc[train].copy(), mean)
+        X_valid = add_expected(X.iloc[valid].copy(), mean)
+        for name in names:
+            model = fit(name, X_train, y.iloc[train], nums, cats, cfg)
+            probabilities = predict(name, model, X_valid)
+            oof[name][mask] = probabilities
+            scores.append(dict(model=name, fold=fold,
+                               ap=average_precision_score(y.iloc[valid], probabilities),
+                               prevalence=y.iloc[valid].mean()))
+
+    per_fold = pd.DataFrame(scores)
+    per_fold.to_csv(out / "fold_scores.csv", index=False)
+    summary = per_fold.groupby("model").ap.agg(cv_ap="mean", cv_sd="std")
+    summary["threshold"] = pd.Series({
+        name: best_threshold(y.iloc[dev], oof[name]) for name in names
+    })
+    summary = summary.sort_values("cv_ap", ascending=False)
+    winner = summary.index[0]
+    summary["selected"] = summary.index == winner
+    summary.to_csv(out / "cv_results.csv")
+    print(summary.round(4).to_string())
+    print("Selected by mean validation AP:", winner)
+
+    # Refit using all development participants. Test scores never affect selection.
+    mean = population_mean(frame.iloc[dev])
+    X_dev = add_expected(X.iloc[dev].copy(), mean)
+    run_test = cfg["evaluation"]["run_test"]
+    if run_test:
+        X_test = add_expected(X.iloc[test].copy(), mean)
+    results = {}
+    for name in summary.index:
+        model = fit(name, X_dev, y.iloc[dev], nums, cats, cfg)
+        threshold = float(summary.loc[name, "threshold"])
+        if name == "nn":
+            preprocess, net, architecture = model
+            joblib.dump(preprocess, out / "nn_preprocess.joblib")
+            torch.save(dict(architecture=architecture, state_dict=net.state_dict()),
+                       out / "nn.pt")
+        else:
+            joblib.dump(model, out / f"{name}_model.joblib")
+            if name == "logistic":
+                get_coefficients(model).to_csv(out / "coefficients.csv", header=["coef"])
+        if run_test:
+            results[name] = evaluate(y.iloc[test], predict(name, model, X_test), threshold)
+
+    if run_test:
+        summary = summary.join(pd.DataFrame.from_dict(results, orient="index"))
+        print(summary.round(4).to_string())
+    summary.to_csv(out / "comparison.csv")
+    with (out / "metrics.json").open("w") as stream:
+        json.dump(dict(selected=winner, population_mean=float(mean), numeric=list(nums),
+                       categorical=list(cats), models=summary.to_dict(orient="index")),
+                  stream, indent=2, allow_nan=False)
 
 
 if __name__ == "__main__":
