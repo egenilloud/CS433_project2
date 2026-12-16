@@ -136,6 +136,12 @@ def best_threshold(y, probabilities):
     return float(thresholds[np.argmax(f1[:-1])])
 
 
+def calendar_scores(X):
+    """Rank days by proximity to the expected onset, with missing dates last."""
+    days = X["days_to_expected"].to_numpy(dtype=float, na_value=np.nan)
+    return np.where(np.isfinite(days), -days, np.finfo(float).min)
+
+
 def evaluate(y, probabilities, threshold):
     precision, recall, f1, _ = precision_recall_fscore_support(
         y, probabilities >= threshold, average="binary", zero_division=0,
@@ -160,13 +166,12 @@ def main(config):
           "Development participants:", frame.iloc[dev]["participant_id"].nunique(),
           "Test rows:", len(test))
     print("Numeric:", nums, "Categorical:", cats)
-    if "rf" in names:
-        print("RF settings:", cfg["rf_params"])
     folds = frame.iloc[dev]["validation_fold"].to_numpy()
     if len(np.unique(folds)) < 2:
         raise ValueError("Need at least two development folds.")
     oof = {name: np.full(len(dev), np.nan) for name in names}
     scores = []
+    calendar_window_days = float(cfg["features"]["horizon"])
     for fold in np.unique(folds):
         mask = folds == fold
         train, valid = dev[~mask], dev[mask]
@@ -175,6 +180,11 @@ def main(config):
         mean = population_mean(frame.iloc[train])
         X_train = add_expected(X.iloc[train].copy(), mean)
         X_valid = add_expected(X.iloc[valid].copy(), mean)
+        scores.append(dict(
+            model="calendar", fold=fold,
+            ap=average_precision_score(y.iloc[valid], calendar_scores(X_valid)),
+            prevalence=y.iloc[valid].mean(),
+        ))
         for name in names:
             model = fit(name, X_train, y.iloc[train], nums, cats, cfg)
             probabilities = predict(name, model, X_valid)
@@ -189,12 +199,15 @@ def main(config):
     summary["threshold"] = pd.Series({
         name: best_threshold(y.iloc[dev], oof[name]) for name in names
     })
+    summary.loc["calendar", "threshold"] = calendar_window_days
+    summary["threshold_unit"] = "model score"
+    summary.loc["calendar", "threshold_unit"] = "days"
     summary = summary.sort_values("cv_ap", ascending=False)
-    winner = summary.index[0]
+    winner = summary.loc[names, "cv_ap"].idxmax()
     summary["selected"] = summary.index == winner
     summary.to_csv(out / "cv_results.csv")
     print(summary.round(4).to_string())
-    print("Selected by mean validation AP:", winner)
+    print("Selected ML model by mean validation AP:", winner)
 
     # Refit using all development participants. Test scores never affect selection.
     mean = population_mean(frame.iloc[dev])
@@ -203,7 +216,11 @@ def main(config):
     if run_test:
         X_test = add_expected(X.iloc[test].copy(), mean)
     results = {}
-    for name in summary.index:
+    if run_test:
+        results["calendar"] = evaluate(
+            y.iloc[test], calendar_scores(X_test), -calendar_window_days,
+        )
+    for name in summary.index.drop("calendar"):
         model = fit(name, X_dev, y.iloc[dev], nums, cats, cfg)
         threshold = float(summary.loc[name, "threshold"])
         if name == "nn":
