@@ -1,0 +1,2 @@
+PR_AUC,ROC_AUC,Brier_score,Brier_reference,Threshold,Threshold_criterion,Precision,Recall,F1_score,F1_oof_at_threshold,Positive_fraction_test,N_test_rows,N_test_participants
+0.7812153932495439,0.9307745825602968,0.08892490593718569,0.17031056136130485,0.3,f1,0.6558823529411765,0.7433333333333333,0.696875,0.6948109058927,0.21770682148040638,1378,19

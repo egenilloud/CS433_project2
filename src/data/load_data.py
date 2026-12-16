@@ -19,7 +19,11 @@ def load_data(data_dir=RAW_DIR, version="raw"):
     if version == "raw":
         diary = pd.read_csv(data_dir / "menstrual_cycles_data.csv", **READ_KWARGS)
         metadata = pd.read_csv(data_dir / "metadata.csv", **READ_KWARGS)
-        calendar = pd.read_csv(data_dir / "calendar.csv" / "calendar.csv")
+        #calendar = pd.read_csv(data_dir / "calendar.csv" / "calendar.csv")
+        calendar_path = data_dir / "calendar.csv"
+        if calendar_path.is_dir():                  # ancienne structure : calendar.csv/calendar.csv
+            calendar_path = calendar_path / "calendar.csv"
+        calendar = pd.read_csv(calendar_path)
 
     elif version == "processed":
         diary = pd.read_csv(data_dir / "cleaned_diary.csv", index_col=0, **READ_KWARGS)
