@@ -1,149 +1,154 @@
-# PyTorch Template for DL projects
+# Predicting menstrual onset from daily diaries
 
-<p align="center">
-  <a href="#about">About</a> •
-  <a href="#tutorials">Tutorials</a> •
-  <a href="#examples">Examples</a> •
-  <a href="#installation">Installation</a> •
-  <a href="#how-to-use">How To Use</a> •
-  <a href="#useful-links">Useful Links</a> •
-  <a href="#credits">Credits</a> •
-  <a href="#license">License</a>
-</p>
+**EPFL · CS-433 Machine Learning · Project 2 · Fall 2026**  
+Chloé Achtari, Lou Colombiès and Erine Genilloud
 
-<p align="center">
-<a href="https://github.com/Blinorot/pytorch_project_template/generate">
-  <img src="https://img.shields.io/badge/use%20this-template-green?logo=github">
-</a>
-<a href="https://github.com/Blinorot/pytorch_project_template/blob/main/LICENSE">
-   <img src=https://img.shields.io/badge/license-MIT-blue.svg>
-</a>
-<a href="https://github.com/Blinorot/pytorch_project_template/blob/main/CITATION.cff">
-   <img src="https://img.shields.io/badge/cite-this%20repo-purple">
-</a>
-</p>
+Given a participant's diary entry for today, can we predict whether their next menstrual period will start **within the next seven days**? We compare a calendar rule based on the expected onset date with logistic regression, gradient boosting, a random forest and a multilayer perceptron (MLP). The models combine cycle timing and participant characteristics with reported symptoms and cervical mucus observations.
 
-## About
+Use [train.py](train.py) to reproduce the main model comparison. The [notebooks](notebooks/) walk through data exploration, cleaning, model development and additional experiments. The training pipeline is runnable directly from the raw files without executing any notebooks.
 
-This repository contains a template for [PyTorch](https://pytorch.org/)-based Deep Learning projects.
+## Data access
 
-The template utilizes different python-dev techniques to improve code readability. Configuration methods enhance reproducibility and experiments control.
+The study contains sensitive health information from 116 participants. The raw and cleaned datasets are restricted. To enquire about access, contact the project authors through the [repository maintainer](https://github.com/egenilloud) for an introduction to the collaborating lab. Access is subject to the lab's approval.
 
-The repository is released as a part of the [HSE DLA course](https://github.com/markovka17/dla), however, can easily be adopted for any DL-task.
+Once authorised, place the three files below in `data/raw/` at the repository root. Preserve the original file names, column names and participant fold assignments.
 
-This template is the official recommended template for the [EPFL CS-433 ML Course](https://www.epfl.ch/labs/mlo/machine-learning-cs-433/).
+| File | Contents |
+| --- | --- |
+| `menstrual_cycles_data.csv` | Daily bleeding, symptoms and other diary observations |
+| `metadata.csv` | Participant characteristics and self-reported cycle length |
+| `calendar.csv` | Calendar table supplied with the study |
 
-**New:** we added a [HF Main](https://github.com/Blinorot/pytorch_project_template/tree/hf_main) variant of the template with [HuggingFace](https://huggingface.co/) Integration for multi-GPU and multi-node training, automatic mixed precision, gradient accumulation, and seamless HuggingFace Ecosystem Compatibility.
+Keep raw files, cleaned tables, participant-level predictions and notebook outputs containing individual records private. Clear sensitive cell outputs before sharing notebooks.
 
-> 📖 **If you use this template in your work, please cite this repository or include a reference. Attribution supports the project and encourages continued development.**
+## Environment setup
 
-## Tutorials
-
-This template utilizes experiment tracking techniques, such as [WandB](https://docs.wandb.ai/) and [Comet ML](https://www.comet.com/docs/v2/), and [Hydra](https://hydra.cc/docs/intro/) for the configuration. It also automatically reformats code and conducts several checks via [pre-commit](https://pre-commit.com/). If you are not familiar with these tools, we advise you to look at the tutorials below:
-
-- [Python Dev Tips](https://github.com/ebezzam/python-dev-tips): information about [Git](https://git-scm.com/doc), [pre-commit](https://pre-commit.com/), [Hydra](https://hydra.cc/docs/intro/), and other stuff for better Python code development. The YouTube recording of the workshop is available [here](https://youtu.be/okxaTuBdDuY).
-
-- [Seminar on R&D Coding 2025](https://youtu.be/PE1zaW5it_A): Seminar from the [LauzHack Deep Learning Bootcamp](https://github.com/LauzHack/deep-learning-bootcamp/) with discussion on logging, project-based coding, configuration, and reproducibility. The materials can be found [here](https://github.com/LauzHack/deep-learning-bootcamp/tree/summer25/day05).
-
-- [Seminar on R&D Coding 2024](https://youtu.be/sEA-Js5ZHxU): Seminar from the [LauzHack Deep Learning Bootcamp](https://github.com/LauzHack/deep-learning-bootcamp/) with template discussion and reasoning. It also explains how to work with [WandB](https://docs.wandb.ai/). The seminar materials can be found [here](https://github.com/LauzHack/deep-learning-bootcamp/blob/main/day03/Seminar_WandB_and_Coding.ipynb).
-
-- [HSE DLA Course Introduction Week](https://github.com/markovka17/dla/tree/2024/week01): combines the two seminars above into one with some updates, including an extra example for [Comet ML](https://www.comet.com/docs/v2/).
-
-- [PyTorch Basics](https://github.com/markovka17/dla/tree/2024/week01/intro_to_pytorch): several notebooks with [PyTorch](https://pytorch.org/docs/stable/index.html) basics and corresponding seminar recordings from the [LauzHack Deep Learning Bootcamp](https://github.com/LauzHack/deep-learning-bootcamp/).
-
-To start working with a template, just click on the `use this template` button.
-
-<a href="https://github.com/Blinorot/pytorch_project_template/generate">
-  <img src="https://img.shields.io/badge/use%20this-template-green?logo=github">
-</a>
-
-You can choose any of the branches as a starting point. [Set your choice as the default branch](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/changing-the-default-branch) in the repository settings. You can also [delete unnecessary branches](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-and-deleting-branches-within-your-repository).
-
-## Examples
-
-> [!IMPORTANT]
-> The main branch leaves some of the code parts empty or fills them with dummy examples, showing just the base structure. The final users can add code required for their own tasks.
-
-You can find examples of this template completed for different tasks in other branches:
-
-- [HF Main](https://github.com/Blinorot/pytorch_project_template/tree/hf_main): the variant of the `main` branch with [HuggingFace](https://huggingface.co/) Integration. Supports multi-GPU and multi-node training, automatic mixed precision, gradient accumulation, and seamless HuggingFace Ecosystem Compatibility.
-
-- [Image classification](https://github.com/Blinorot/pytorch_project_template/tree/example/image-classification): simple classification problem on [MNIST](https://yann.lecun.com/exdb/mnist/) and [CIFAR-10](https://www.cs.toronto.edu/~kriz/cifar.html) datasets.
-
-- [ASR](https://github.com/Blinorot/pytorch_project_template/tree/example/asr): template for the automatic speech recognition (ASR) task. Some of the parts (for example, `collate_fn` and beam search for `text_encoder`) are missing for studying purposes of [HSE DLA course](https://github.com/markovka17/dla).
-
-## Installation
-
-Installation may depend on your task. The general steps are the following:
-
-0. (Optional) Create and activate new environment using [`conda`](https://conda.io/projects/conda/en/latest/user-guide/getting-started.html) or `venv` ([`+pyenv`](https://github.com/pyenv/pyenv)).
-
-   a. `conda` version:
-
-   ```bash
-   # create env
-   conda create -n project_env python=PYTHON_VERSION
-
-   # activate env
-   conda activate project_env
-   ```
-
-   b. `venv` (`+pyenv`) version:
-
-   ```bash
-   # create env
-   ~/.pyenv/versions/PYTHON_VERSION/bin/python3 -m venv project_env
-
-   # alternatively, using default python version
-   python3 -m venv project_env
-
-   # activate env
-   source project_env/bin/activate
-   ```
-
-1. Install all required packages
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. Install `pre-commit`:
-   ```bash
-   pre-commit install
-   ```
-
-## How To Use
-
-To train a model, run the following command:
+Use Git and a 64-bit Python installation. Python 3.11 is recommended for the dependency versions in [requirements.txt](requirements.txt). A CPU is sufficient.
 
 ```bash
-python3 train.py -cn=CONFIG_NAME HYDRA_CONFIG_ARGUMENTS
+git clone https://github.com/egenilloud/CS433_project2.git
+cd CS433_project2
 ```
 
-Where `CONFIG_NAME` is a config from `src/configs` and `HYDRA_CONFIG_ARGUMENTS` are optional arguments.
+Create and activate a virtual environment using the commands for your system.
 
-To run inference (evaluate the model or save predictions):
+**Windows PowerShell**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS or Linux**
 
 ```bash
-python3 inference.py HYDRA_CONFIG_ARGUMENTS
+python3.11 -m venv .venv
+source .venv/bin/activate
 ```
 
-## Useful Links:
+Run the following commands from the repository root with the environment active.
 
-You may find the following links useful:
+```bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip check
+python train.py --cfg job
+```
 
-- [Report branch](https://github.com/Blinorot/pytorch_project_template/tree/report): Guidelines for writing a scientific report/paper (with an emphasis on DL projects).
+The last command prints the training configuration without loading study data. Check that the horizon is 7, the test fold is 0 and `evaluation.run_test` is false.
 
-- [CLAIRE Template](https://github.com/CLAIRE-Labo/python-ml-research-template): additional template by [EPFL CLAIRE Laboratory](https://www.epfl.ch/labs/claire/) that can be combined with ours to enhance experiments reproducibility via [Docker](https://www.docker.com/).
+## Reproduce the main comparison
 
-- [Mamba](https://github.com/mamba-org/mamba) and [Poetry](https://python-poetry.org/): alternatives to [Conda](https://conda.io/projects/conda/en/latest/user-guide/getting-started.html) and [pip](https://pip.pypa.io/en/stable/installation/) package managers given above.
+With the three CSVs in place, run cross-validation.
 
-- [Awesome README](https://github.com/matiassingers/awesome-readme): a list of awesome README files for inspiration. Check the basics [here](https://github.com/PurpleBooth/a-good-readme-template).
+```bash
+python train.py
+```
 
-## Credits
+The script cleans the raw tables, saves them in `data/processed/` and builds one example per eligible diary day. The default comparison uses complete diaries and excludes days before the first identified onset. A positive label means an onset occurs in the next seven days.
 
-This repository is based on a heavily modified fork of [pytorch-template](https://github.com/victoresque/pytorch-template) and [asr_project_template](https://github.com/WrathOfGrapes/asr_project_template) repositories.
+1. Participants in folds 1, 2 and 3 form the development set. Each fold serves once as validation, with the other two used for training. All observations from a participant stay in the same fold.
+2. The script ranks the four learned models by mean validation average precision (AP). It also scores the calendar baseline. For each learned model, it chooses the threshold that maximises F1 on pooled out-of-fold predictions.
+3. It refits the models on the full development set. The MLP uses the median of the best epochs across folds.
 
-## License
+To reproduce the final evaluation after fixing the configuration, run the command below. This repeats training and evaluates the models and calendar rule on held-out fold 0.
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](/LICENSE)
+```bash
+python train.py evaluation.run_test=true
+```
+
+### Reference results
+
+For the seven-day comparison, the random forest had the highest mean validation AP among the learned models. The calendar rule scored slightly higher on test AP. Model selection used validation AP throughout.
+
+| Method | Validation AP, mean ± SD | Test AP | Test ROC AUC | Test F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Calendar | 0.7306 ± 0.0625 | 0.8337 | 0.9517 | 0.7273 |
+| Random forest | 0.7973 ± 0.0409 | 0.8252 | 0.9561 | 0.7660 |
+
+### Where to find the outputs
+
+Hydra prints the run directory as `Output directory` at startup. Look there for the files from that run.
+
+| Output | What to check |
+| --- | --- |
+| `settings.yaml` | Resolved configuration, including command-line overrides |
+| `fold_scores.csv` | AP and positive class prevalence for each model and validation fold |
+| `cv_results.csv` | Mean AP, standard deviation, thresholds and selected model |
+| `comparison.csv`, `metrics.json` | Summary with test metrics when enabled |
+| `*_model.joblib`, `nn.pt`, `nn_preprocess.joblib` | Fitted pipelines, MLP weights and preprocessing |
+| `coefficients.csv` | Logistic regression coefficients |
+| `roc-pr.png` | Random forest ROC and precision–recall curves when test evaluation is enabled |
+
+The calendar threshold is a number of days. The learned models use score thresholds.
+
+## Run the notebooks
+
+Install the notebook tools in the same environment. Notebook 06 uses SHAP for feature interpretation.
+
+```bash
+python -m pip install jupyterlab ipykernel "shap==0.46.0"
+python -m ipykernel install --user --name menstrual-onset --display-name "Python (MenstrualOnset)"
+python scripts/prepare_data.py
+python -m jupyterlab
+```
+
+The preparation script creates the cleaned tables needed by the modelling notebooks. You can skip this step if the default training run already generated them. In JupyterLab, open `notebooks/`, select **Python (MenstrualOnset)** and run each notebook from top to bottom. In VS Code, open the repository folder and select the same kernel in the notebook editor.
+
+| Notebook | Purpose |
+| --- | --- |
+| [01_data_overview](notebooks/01_data_overview.ipynb) | Inspect the raw tables, diary coverage and missing days |
+| [02_cleaning](notebooks/02_cleaning.ipynb) | Examine missing entries, bleeding episodes and the onset definition |
+| [03_calendar](notebooks/03_calendar.ipynb) | Compare observed and reported cycle lengths and explore the calendar baseline |
+| [04_logistic_regression](notebooks/04_logistic_regression.ipynb) | Fit and interpret the linear baseline |
+| [05_gradient_boosting](notebooks/05_gradient_boosting.ipynb) | Evaluate histogram-based gradient boosting and feature importance |
+| [06_random_forest](notebooks/06_random_forest.ipynb) | Explore forest settings, class weights, thresholds and feature contributions |
+| [07_horizon_experiments](notebooks/07_horizon_experiments.ipynb) | Compare prediction horizons and the treatment of truncated cycles |
+| [08_neuralnetwork](notebooks/08_neuralnetwork.ipynb) | Train the MLP and compare training settings |
+
+Notebook 07 runs [scripts/run_experiments.py](scripts/run_experiments.py) if `outputs/metrics/results_folds.csv` is missing. Set `RERUN = True` in the notebook to refresh cached results, or run the experiment grid directly after preparing the data.
+
+```bash
+python scripts/run_experiments.py
+```
+
+The script writes per-fold scores and their summary to `outputs/metrics/results_folds.csv` and `outputs/metrics/results_summary.csv`. Individual notebooks explore different settings. Use the same-run `comparison.csv` from `train.py` for the main report table.
+
+## Code organisation
+
+| Path | Role |
+| --- | --- |
+| [src/data/](src/data/) | CSV loading, diary cleaning, onset identification, feature engineering and participant splits |
+| [src/configs/](src/configs/) | Hydra configuration files |
+| [src/model/](src/model/) | Logistic regression, gradient boosting, random forest and MLP implementations |
+| [src/trainer/tabular.py](src/trainer/tabular.py) | Tabular model utilities, including coefficient extraction |
+| [src/evaluation/](src/evaluation/) and [src/visualisation/](src/visualisation/) | Evaluation metrics, threshold analysis and plots |
+| [scripts/](scripts/) | Standalone data preparation and experiment grid |
+| [results/](results/) | Saved outputs from individual model notebooks |
+| `outputs/` | Locally generated training and experiment runs |
+
+## Credits and licence
+
+This project builds on [Petr Grinberg's PyTorch Project Template](https://github.com/Blinorot/pytorch_project_template). The analysis uses [pandas](https://pandas.pydata.org/), [NumPy](https://numpy.org/), [SciPy](https://scipy.org/), [scikit-learn](https://scikit-learn.org/), [PyTorch](https://pytorch.org/), [Hydra](https://hydra.cc/), [Matplotlib](https://matplotlib.org/) and [SHAP](https://shap.readthedocs.io/).
+
+The [MIT licence](LICENSE) covers the code. Access to the study data is governed separately by the collaborating lab.
