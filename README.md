@@ -1,6 +1,6 @@
 # Predicting menstrual onset from daily diaries
 
-**EPFL · CS-433 Machine Learning · Project 2 · Fall 2026**  
+**EPFL - CS-433 Machine Learning - Project 2 - Fall 2026**  
 Chloé Achtari, Lou Colombiès and Erine Genilloud
 
 Given a participant's diary entry for today, can we predict whether their next menstrual period will start **within the next seven days**? We compare a calendar rule based on the expected onset date with logistic regression, gradient boosting, a random forest and a multilayer perceptron (MLP). The models combine cycle timing and participant characteristics with reported symptoms and cervical mucus observations.
