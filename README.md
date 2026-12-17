@@ -9,7 +9,7 @@ Use [train.py](train.py) to reproduce the main model comparison. The [notebooks]
 
 ## Data access
 
-The study contains sensitive health information from 116 participants. The raw and cleaned datasets are restricted. To enquire about access, contact the project authors through the [repository maintainer](https://github.com/egenilloud) for an introduction to the collaborating lab. Access is subject to the lab's approval.
+The study contains sensitive health information from 116 participants. The raw and cleaned datasets are restricted. To enquire about access, contact the project authors through the [repository maintainer](https://github.com/egenilloud) for an introduction to the [collaborating lab](https://www.digitalepidemiologylab.org/). Access is subject to the lab's approval.
 
 Once authorised, place the three files below in `data/raw/` at the repository root. Preserve the original file names, column names and participant fold assignments.
 
