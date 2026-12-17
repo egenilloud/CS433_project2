@@ -8,10 +8,10 @@ onset: known
 
 # Selected in 06_random_forest.ipynb on folds 1, 2 and 3.
 rf_params:
-  n_estimators: 500
+  n_estimators: 200
   max_depth: 5
-  min_samples_leaf: 1
-  max_features: 0.3
+  min_samples_leaf: 20
+  max_features: sqrt
   class_weight: null
   random_state: 0
 

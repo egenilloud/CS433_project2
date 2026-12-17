@@ -1,14 +1,15 @@
 {
     "model": "Random Forest",
-    "configuration": "RF optimal",
+    "configuration": "+ mutual information k=15",
     "parameters": {
         "n_estimators": 200,
         "max_depth": 5,
         "min_samples_leaf": 20,
         "max_features": "sqrt",
+        "select_k": 15,
         "class_weight": null
     },
-    "threshold": 0.31,
+    "threshold": 0.39,
     "threshold_criterion": "f1",
     "calibration": null,
     "random_state": 0,
@@ -50,5 +51,5 @@
     "categorical_features": [
         "cervical_mucus_quality"
     ],
-    "population_mean": 27.723214285714285
+    "population_mean": 27.7
 }
