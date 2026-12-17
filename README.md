@@ -1,6 +1,6 @@
 # Predicting menstrual onset from daily diaries
 
-**EPFL · CS-433 Machine Learning · Project 2 · Fall 2026**  
+**EPFL - CS-433 Machine Learning - Project 2 - Fall 2026**  
 Chloé Achtari, Lou Colombiès and Erine Genilloud
 
 Given a participant's diary entry for today, can we predict whether their next menstrual period will start **within the next seven days**? We compare a calendar rule based on the expected onset date with logistic regression, gradient boosting, a random forest and a multilayer perceptron (MLP). The models combine cycle timing and participant characteristics with reported symptoms and cervical mucus observations.
@@ -9,7 +9,7 @@ Use [train.py](train.py) to reproduce the main model comparison. The [notebooks]
 
 ## Data access
 
-The study contains sensitive health information from 116 participants. The raw and cleaned datasets are restricted. To enquire about access, contact the project authors through the [repository maintainer](https://github.com/egenilloud) for an introduction to the [collaborating lab](https://www.digitalepidemiologylab.org/). Access is subject to the lab's approval.
+The study contains sensitive health information from 116 participants. The raw and cleaned datasets are restricted. To enquire about access, contact [Shrinidhi Singaravelan](https://people.epfl.ch/shrinidhi.singaravelan?lang=fr) at our [collaborating lab](https://www.epfl.ch/labs/salathelab/). Access is subject to the lab's approval.
 
 Once authorised, place the three files below in `data/raw/` at the repository root. Preserve the original file names, column names and participant fold assignments.
 
@@ -26,8 +26,8 @@ Keep raw files, cleaned tables, participant-level predictions and notebook outpu
 Use Git and a 64-bit Python installation. Python 3.11 is recommended for the dependency versions in [requirements.txt](requirements.txt). A CPU is sufficient.
 
 ```bash
-git clone https://github.com/egenilloud/CS433_project2.git
-cd CS433_project2
+git clone https://github.com/egenilloud/menstrual-onset-prediction.git
+cd menstrual-onset-prediction
 ```
 
 Create and activate a virtual environment using the commands for your system.
