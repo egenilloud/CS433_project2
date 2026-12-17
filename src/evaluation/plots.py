@@ -12,6 +12,8 @@ MODEL_STYLE = {
     "calendar": dict(color="#257de0", marker="o", label="Calendar"),
     "logistic": dict(color="#f47230", marker="s", label="Logistic regression"),
     "boosting": dict(color="#00b894", marker="D", label="Gradient boosting"),
+    "random_forest": dict(color="#f2a600", marker="^", label="Random forest"),
+    "neural_network": dict(color="#ee7fac", marker="v", label="Neural network"),
 }
 TEXT = "#2b2b2b"
 MUTED = "#6e6e6e"
@@ -52,13 +54,16 @@ def load_cv(folds_csv, only_complete=True):
     return df[df["only_complete"] == only_complete]
 
 
-def plot_horizon_comparison(folds_csv, out_path, only_complete=True, metric="pr_auc"):
+def plot_horizon_comparison(
+    folds_csv, out_path, only_complete=True, metric="pr_auc", show_truncated_kept=False
+):
     """Two panels sharing the horizon axis (no dual y-axis):
 
     (a) metric vs horizon for each model, truncated cycles excluded,
         with the base rate (random model) as a reference line;
-    (b) gain over the calendar, paired fold by fold, for truncated cycles
-        excluded (solid) and kept (dashed).
+    (b) gain over the calendar, paired fold by fold, truncated cycles excluded
+        (solid, filled markers); with show_truncated_kept=True, also kept
+        (dashed, open markers). See plot_truncated_effect for that comparison.
     Error bars = standard deviation over the cross-validation folds.
     """
     cv = load_cv(folds_csv, only_complete)
@@ -83,7 +88,6 @@ def plot_horizon_comparison(folds_csv, out_path, only_complete=True, metric="pr_
             capsize=3,
             label=st["label"],
         )
-        _end_label(ax_a, g.index[-1], g["mean"].iloc[-1], st["label"], st["color"])
     base = main.groupby("horizon")["base_rate"].mean()
     ax_a.plot(
         base.index,
@@ -93,26 +97,32 @@ def plot_horizon_comparison(folds_csv, out_path, only_complete=True, metric="pr_
         linewidth=2,
         label="Random model (base rate)",
     )
-    _end_label(ax_a, base.index[-1], base.iloc[-1], "Random", BASE_RATE)
     ax_a.set_xlabel("Prediction horizon (days)")
     ax_a.set_ylabel(metric.replace("_", " ").upper())
     ax_a.set_title("(a) Performance by horizon", loc="left", color=TEXT, fontsize=12)
     ax_a.set_ylim(0, 1)
 
     # ---- (b) paired gain over the calendar ----
+    # Truncated excluded: solid line, filled markers.
+    # Truncated kept: dashed line, open markers.
     cal = cv[cv["model"] == "calendar"][keys + [metric]].rename(columns={metric: "cal"})
-    for model, st in MODEL_STYLE.items():
-        if model == "calendar":
-            continue
+    models = [m for m in MODEL_STYLE if m != "calendar" and m in set(cv["model"])]
+    for i, model in enumerate(models):
+        st = MODEL_STYLE[model]
         m = cv[cv["model"] == model][keys + [metric]].merge(cal, on=keys)
         m["gain"] = m[metric] - m["cal"]
-        for excluded, ls, dx in [(True, "-", -0.06), (False, "--", 0.06)]:
+        settings = [(True, "-", st["color"])]
+        if show_truncated_kept:
+            settings.append((False, "--", "white"))
+        for excluded, ls, face in settings:
             g = m[m["exclude_truncated_first"] == excluded].groupby("horizon")["gain"]
             g = g.agg(["mean", "std"])
             if g.empty:
                 continue
             tag = "truncated excluded" if excluded else "truncated kept"
-            # small horizontal offset so the two settings do not hide each other
+            label = f"{st['label']} ({tag})" if show_truncated_kept else st["label"]
+            # small horizontal offsets so that the error bars do not overlap
+            dx = 0.08 * (i - (len(models) - 1) / 2)
             ax_b.errorbar(
                 g.index + dx,
                 g["mean"],
@@ -120,10 +130,12 @@ def plot_horizon_comparison(folds_csv, out_path, only_complete=True, metric="pr_
                 color=st["color"],
                 marker=st["marker"],
                 markersize=6,
+                markerfacecolor=face,
+                markeredgewidth=1.5,
                 linewidth=2,
                 capsize=3,
                 linestyle=ls,
-                label=f"{st['label']} ({tag})",
+                label=label,
             )
     ax_b.axhline(0, color=MUTED, linewidth=1)
     ax_b.set_xlabel("Prediction horizon (days)")
@@ -134,13 +146,14 @@ def plot_horizon_comparison(folds_csv, out_path, only_complete=True, metric="pr_
     for ax in (ax_a, ax_b):
         _style_axes(ax)
         ax.set_xticks(horizons)
-        ax.set_xlim(min(horizons) - 0.3, max(horizons) + 1.2)
+        ax.set_xlim(min(horizons) - 0.4, max(horizons) + 0.4)
     for ax in (ax_a, ax_b):  # legends below the plots, away from the data
         ax.legend(
             frameon=False,
             fontsize=9,
             labelcolor=TEXT,
             ncol=2,
+            handlelength=4,
             loc="upper center",
             bbox_to_anchor=(0.5, -0.2),
         )
@@ -152,6 +165,61 @@ def plot_horizon_comparison(folds_csv, out_path, only_complete=True, metric="pr_
         ha="left",
         color=MUTED,
         fontsize=10,
+    )
+    fig.tight_layout()
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=200, bbox_inches="tight")
+    return fig
+
+
+def plot_truncated_effect(folds_csv, out_path, only_complete=True, metric="pr_auc"):
+    """Effect of keeping the truncated first cycle, paired fold by fold:
+    metric(truncated kept) - metric(truncated excluded), for every model.
+    Error bars = standard deviation over the cross-validation folds.
+    """
+    cv = load_cv(folds_csv, only_complete)
+    keys = ["horizon", "model", "fold"]
+    excl = cv[cv["exclude_truncated_first"]][keys + [metric]]
+    kept = cv[~cv["exclude_truncated_first"]][keys + [metric]]
+    d = kept.merge(excl, on=keys, suffixes=("_kept", "_excl"))
+    d["diff"] = d[f"{metric}_kept"] - d[f"{metric}_excl"]
+
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+    models = [m for m in MODEL_STYLE if m in set(d["model"])]
+    for i, model in enumerate(models):
+        st = MODEL_STYLE[model]
+        g = d[d["model"] == model].groupby("horizon")["diff"].agg(["mean", "std"])
+        dx = 0.08 * (i - (len(models) - 1) / 2)
+        ax.errorbar(
+            g.index + dx,
+            g["mean"],
+            yerr=g["std"],
+            color=st["color"],
+            marker=st["marker"],
+            markersize=6,
+            linewidth=2,
+            capsize=3,
+            label=st["label"],
+        )
+    ax.axhline(0, color=MUTED, linewidth=1)
+    ax.set_xlabel("Prediction horizon (days)")
+    ax.set_ylabel(f"{metric.replace('_', ' ').upper()} (kept - excluded)")
+    ax.set_title(
+        "Effect of keeping the truncated first cycle",
+        loc="left",
+        color=TEXT,
+        fontsize=12,
+    )
+    _style_axes(ax)
+    horizons = sorted(d["horizon"].unique())
+    ax.set_xticks(horizons)
+    ax.legend(
+        frameon=False,
+        fontsize=9,
+        labelcolor=TEXT,
+        ncol=3,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.2),
     )
     fig.tight_layout()
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)

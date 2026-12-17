@@ -11,6 +11,8 @@ Outputs (aggregated metrics only, no participant records):
 
 To add a model: add an entry to MODELS (a function returning a fitted-able
 scikit-learn estimator with predict_proba, plus its feature groups).
+Random forest and neural network settings are read from
+src/configs/comparison.yaml (the same values as train.py).
 """
 import argparse
 import itertools
@@ -19,6 +21,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import torch
+from omegaconf import OmegaConf
+from torch.utils.data import DataLoader, TensorDataset
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -38,9 +43,78 @@ from src.evaluation.metrics import (  # noqa: E402
     final_threshold,
 )
 from src.model.boosting import make_boosting  # noqa: E402
-from src.model.logistic import make_logistic  # noqa: E402
+from src.model.logistic import make_logistic_model  # noqa: E402
+from src.model.neural_network import NeuralNetwork  # noqa: E402
+from src.model.random_forest import make_rf  # noqa: E402
 
 TEST_FOLD = 0
+SEED = int(OmegaConf.load(ROOT / "src/configs/logistic.yaml").seed)
+COMPARISON = OmegaConf.load(ROOT / "src/configs/comparison.yaml")
+RF_PARAMS = OmegaConf.to_container(COMPARISON.rf_params)
+NN_PARAMS = OmegaConf.to_container(COMPARISON.nn_params)
+
+
+class MLPModel:
+    """Scikit-learn style wrapper around the MLP, identical to fit_nn in train.py.
+
+    Same preprocessing as the logistic regression (median imputation, scaling,
+    one-hot), weighted BCE loss and Adam, trained for a fixed number of epochs.
+    As in train.py, the seeds are set before each fit and the mini-batches are
+    shuffled with the global torch generator, so the results are the same.
+    """
+
+    def __init__(
+        self,
+        num_features,
+        cat_features,
+        hidden_dims,
+        dropout,
+        epochs,
+        lr,
+        batch_size,
+        seed=SEED,
+    ):
+        self.preprocess = make_logistic_model(num_features, cat_features).named_steps[
+            "preprocess"
+        ]
+        self.params = dict(hidden_dims=tuple(hidden_dims), dropout=dropout)
+        self.epochs, self.lr, self.batch_size, self.seed = epochs, lr, batch_size, seed
+
+    @staticmethod
+    def _tensor(x):
+        if hasattr(x, "toarray"):
+            x = x.toarray()
+        return torch.tensor(np.asarray(x, dtype=float), dtype=torch.float32)
+
+    def fit(self, X, y):
+        np.random.seed(self.seed)
+        torch.manual_seed(self.seed)
+        features = self._tensor(self.preprocess.fit_transform(X))
+        labels = self._tensor(np.asarray(y))
+        self.net = NeuralNetwork(input_dim=features.shape[1], **self.params)
+        loader = DataLoader(
+            TensorDataset(features, labels), batch_size=self.batch_size, shuffle=True
+        )
+        optimizer = torch.optim.Adam(self.net.parameters(), lr=self.lr)
+        loss_fn = torch.nn.BCEWithLogitsLoss(
+            pos_weight=(1 - labels).sum() / labels.sum()
+        )
+        self.net.train()
+        for _ in range(self.epochs):
+            for xb, yb in loader:
+                optimizer.zero_grad()
+                loss_fn(self.net(xb), yb).backward()
+                optimizer.step()
+        self.net.eval()
+        return self
+
+    def predict_proba(self, X):
+        with torch.no_grad():
+            p = self.net.predict_proba(
+                self._tensor(self.preprocess.transform(X))
+            ).numpy()
+        return np.column_stack([1 - p, p])
+
 
 # ---- Grid of configurations (requested by the lab) ----
 GRID = dict(
@@ -52,8 +126,16 @@ GRID = dict(
 # ---- Models: estimator factory (None = calendar rule) + feature groups ----
 MODELS = {
     "calendar": dict(make=None, groups=[]),
-    "logistic": dict(make=make_logistic, groups=["mucus", "symptoms"]),
-    "boosting": dict(make=make_boosting, groups=["mucus", "symptoms", "temperature"]),
+    "logistic": dict(make=make_logistic_model, groups=["mucus", "symptoms"]),
+    "boosting": dict(make=make_boosting, groups=["mucus", "symptoms"]),
+    "random_forest": dict(
+        make=lambda num, cat: make_rf(num, cat, **RF_PARAMS),
+        groups=["mucus", "symptoms"],
+    ),
+    "neural_network": dict(
+        make=lambda num, cat: MLPModel(num, cat, **NN_PARAMS),
+        groups=["mucus", "symptoms"],
+    ),
 }
 
 
@@ -152,7 +234,9 @@ def main():
                 r.update(config)
             all_rows += rows
             pr = [r["pr_auc"] for r in rows if str(r["fold"]).startswith("cv_")]
-            print(f"  {name:10s} PR AUC CV = {np.mean(pr):.3f} ± {np.std(pr):.3f}")
+            print(
+                f"  {name:14s} PR AUC CV = {np.mean(pr):.4f} ± {np.std(pr, ddof=1):.4f}"
+            )
 
     results = pd.DataFrame(all_rows)
     first = keys + ["model", "groups", "fold"]
