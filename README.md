@@ -26,8 +26,8 @@ Keep raw files, cleaned tables, participant-level predictions and notebook outpu
 Use Git and a 64-bit Python installation. Python 3.11 is recommended for the dependency versions in [requirements.txt](requirements.txt). A CPU is sufficient.
 
 ```bash
-git clone https://github.com/egenilloud/CS433_project2.git
-cd CS433_project2
+git clone https://github.com/egenilloud/menstrual-onset-prediction.git
+cd menstrual-onset-prediction
 ```
 
 Create and activate a virtual environment using the commands for your system.
