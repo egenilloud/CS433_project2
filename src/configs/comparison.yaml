@@ -3,6 +3,9 @@ defaults:
   - logistic
   - _self_
 
+# Exclude observations before the first recorded menstrual onset
+onset: known
+
 # Selected in 06_random_forest.ipynb on folds 1, 2 and 3.
 rf_params:
   n_estimators: 500
@@ -15,8 +18,8 @@ rf_params:
 # Fixed training schedule used in the comparison.
 nn_params:
   hidden_dims: [64, 32]
-  dropout: 0.2
-  epochs: 8
+  dropout: 0.5
+  epochs: 50
   lr: 0.001
   batch_size: 64
 

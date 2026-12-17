@@ -1,8 +1,13 @@
 """Compare four models using the project's participant folds.
 
-python train.py evaluation.run_test=false
+# Default pipeline with filtering
+python train.py
+# Default pipeline including test evaluation
 python train.py evaluation.run_test=true
-python train.py +models=[rf] evaluation.run_test=false
+# Without filtering
+python train.py onset=all
+# Compare filtering strategies
+python train.py onset=compare
 """
 import json
 from pathlib import Path
@@ -19,6 +24,7 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from torch.utils.data import DataLoader, TensorDataset
+from copy import deepcopy
 
 from src.data.build_features import (
     add_expected, build_model_table, filter_rows, make_design_matrix,
@@ -56,6 +62,15 @@ def prepare(cfg):
         temp_mask_bad=feat["temp_mask_bad"], only_complete=feat["only_complete"],
     )
     frame = filter_rows(frame, **feat["row_filters"]).reset_index(drop=True)
+    mode = cfg.get("onset", "all")
+    if mode not in ("all", "known", "compare"):
+        raise ValueError("Use +onset=all, known or compare")
+    if mode != "all":
+        known = frame["days_since_onset"].notna()
+        print(f"Missing onset: {(~known).sum()} | kept: {known.sum()} of {len(frame)}")
+        print(f"Positive rate: {frame.target.mean():.3f} -> {frame.loc[known, 'target'].mean():.3f}")
+        if mode == "known":
+            frame = frame.loc[known].reset_index(drop=True)
     nums, cats = select_features(feat["use_groups"], temp_mask_bad=feat["temp_mask_bad"])
     X, y, groups = make_design_matrix(frame, nums, cats)
     if frame[["participant_id", "validation_fold"]].isna().any().any():
@@ -76,28 +91,59 @@ def tensor(matrix):
     return torch.tensor(np.asarray(matrix), dtype=torch.float32)
 
 
-def fit_nn(X, y, preprocess, params):
+def fit_nn(X, y, preprocess, params, seed, validation=None):
     features = tensor(preprocess.fit_transform(X, y))
     labels = tensor(y.to_numpy())
-    architecture = dict(input_dim=features.shape[1], hidden_dims=params["hidden_dims"],
-                        dropout=params["dropout"])
+    architecture = dict(
+        input_dim=features.shape[1],
+        hidden_dims=params["hidden_dims"],
+        dropout=params["dropout"],
+    )
     net = NeuralNetwork(**architecture)
-    loader = DataLoader(TensorDataset(features, labels),
-                        batch_size=params["batch_size"], shuffle=True)
+    loader = DataLoader(
+        TensorDataset(features, labels),
+        batch_size=params["batch_size"],
+        shuffle=True,
+        generator=torch.Generator().manual_seed(seed),
+    )
     optimizer = torch.optim.Adam(net.parameters(), lr=params["lr"])
-    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=(1 - labels).sum() / labels.sum())
-    net.train()
-    for _ in range(params["epochs"]):
+    loss_fn = torch.nn.BCEWithLogitsLoss(
+        pos_weight=(1 - labels).sum() / labels.sum()
+    )
+
+    if validation is not None:
+        X_valid, y_valid = validation
+        valid_features = tensor(preprocess.transform(X_valid))
+
+    best_ap = -np.inf
+    best_state = None
+    net.best_epoch = params["epochs"]
+
+    for epoch in range(1, params["epochs"] + 1):
+        net.train()
         for inputs, targets in loader:
             optimizer.zero_grad()
             loss = loss_fn(net(inputs), targets)
             loss.backward()
             optimizer.step()
+
+        if validation is not None:
+            net.eval()
+            with torch.no_grad():
+                probabilities = net.predict_proba(valid_features).numpy().reshape(-1)
+            ap = average_precision_score(y_valid, probabilities)
+            if ap > best_ap:
+                best_ap = ap
+                best_state = deepcopy(net.state_dict())
+                net.best_epoch = epoch
+
+    if best_state is not None:
+        net.load_state_dict(best_state)
     net.eval()
     return preprocess, net, architecture
 
 
-def fit(name, X, y, nums, cats, cfg):
+def fit(name, X, y, nums, cats, cfg, validation=None):
     if y.nunique() != 2:
         raise ValueError("A training split has only one class.")
     np.random.seed(cfg["seed"])
@@ -118,8 +164,12 @@ def fit(name, X, y, nums, cats, cfg):
         if name == "logistic" and max_iter is not None:
             model.set_params(clf__max_iter=max_iter)
         if name == "nn":
-            return fit_nn(X, y, model.named_steps["preprocess"], cfg["nn_params"])
-    return model.fit(X, y)
+            return fit_nn(
+                X, y, model.named_steps["preprocess"],
+                cfg["nn_params"], cfg["seed"], validation=validation,
+            )    
+    model.fit(X, y)
+    return model
 
 
 def predict(name, model, X):
@@ -151,6 +201,42 @@ def evaluate(y, probabilities, threshold):
                 precision=precision, recall=recall, f1=f1, prevalence=y.mean())
 
 
+def compare_onset(frame, X, y, nums, cats, dev, names, cfg, out):
+    """Separate the change in evaluation coverage from the effect of retraining."""
+    known = frame.days_since_onset.notna().to_numpy()
+    folds = frame.iloc[dev].validation_fold.to_numpy()
+    rows = []
+    for fold in np.unique(folds):
+        train, valid = dev[folds != fold], dev[folds == fold]
+        keep = known[valid]
+        if y.iloc[valid[keep]].nunique() != 2:
+            raise ValueError(f"Fold {fold} needs both classes after filtering.")
+        records = {}
+        for filtered in (False, True):
+            idx = train[known[train]] if filtered else train
+            mean = population_mean(frame.iloc[idx])
+            Xt = add_expected(X.iloc[idx].copy(), mean)
+            Xv = add_expected(X.iloc[valid].copy(), mean)
+            for name in ["calendar", *names]:
+                if name == "calendar":
+                    p = calendar_scores(Xv)
+                else:
+                    p = np.asarray(predict(name, fit(name, Xt, y.iloc[idx], nums, cats, cfg), Xv))
+                key = "filtered" if filtered else "same_days"
+                if not filtered:
+                    records[name] = dict(model=name, fold=fold, n=len(valid), kept=int(keep.sum()),
+                                     original=average_precision_score(y.iloc[valid], p))
+                    rows.append(records[name])
+                records[name][key] = average_precision_score(y.iloc[valid[keep]], p[keep])
+    scores = pd.DataFrame(rows)
+    scores["training_gain"] = scores.filtered - scores.same_days
+    scores.to_csv(out / "onset_folds.csv", index=False)
+    summary = scores.groupby("model")[["original", "same_days", "filtered", "training_gain"]].mean()
+    summary.to_csv(out / "onset_comparison.csv")
+    print("Mean validation AP")
+    print(summary.round(4).to_string())
+
+
 @hydra.main(version_base=None, config_path="src/configs", config_name="comparison")
 def main(config):
     cfg = OmegaConf.to_container(config, resolve=True)
@@ -169,8 +255,11 @@ def main(config):
     folds = frame.iloc[dev]["validation_fold"].to_numpy()
     if len(np.unique(folds)) < 2:
         raise ValueError("Need at least two development folds.")
+    if cfg.get("onset") == "compare":
+        return compare_onset(frame, X, y, nums, cats, dev, names, cfg, out)
     oof = {name: np.full(len(dev), np.nan) for name in names}
     scores = []
+    nn_best_epochs = []
     calendar_window_days = float(cfg["features"]["horizon"])
     for fold in np.unique(folds):
         mask = folds == fold
@@ -186,7 +275,15 @@ def main(config):
             prevalence=y.iloc[valid].mean(),
         ))
         for name in names:
-            model = fit(name, X_train, y.iloc[train], nums, cats, cfg)
+            validation = (X_valid, y.iloc[valid]) if name == "nn" else None
+            model = fit(
+                name, X_train, y.iloc[train], nums, cats, cfg,
+                validation=validation,
+            )
+            if name == "nn":
+                best_epoch = model[1].best_epoch
+                nn_best_epochs.append(best_epoch)
+                print(f"NN fold {fold}: best epoch {best_epoch}")            
             probabilities = predict(name, model, X_valid)
             oof[name][mask] = probabilities
             scores.append(dict(model=name, fold=fold,
@@ -221,7 +318,15 @@ def main(config):
             y.iloc[test], calendar_scores(X_test), -calendar_window_days,
         )
     for name in summary.index.drop("calendar"):
-        model = fit(name, X_dev, y.iloc[dev], nums, cats, cfg)
+        fit_cfg = cfg
+        if name == "nn":
+            refit_epochs = int(np.median(nn_best_epochs))
+            print(f"NN final refit: {refit_epochs} epochs")
+            fit_cfg = {
+                **cfg,
+                "nn_params": {**cfg["nn_params"], "epochs": refit_epochs},
+            }
+        model = fit(name, X_dev, y.iloc[dev], nums, cats, fit_cfg)
         threshold = float(summary.loc[name, "threshold"])
         if name == "nn":
             preprocess, net, architecture = model
