@@ -17,6 +17,8 @@ import joblib
 import numpy as np
 import pandas as pd
 import torch
+import matplotlib.pyplot as plt
+from sklearn.metrics import roc_curve
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import OmegaConf
 from sklearn.metrics import (
@@ -338,7 +340,54 @@ def main(config):
             if name == "logistic":
                 get_coefficients(model).to_csv(out / "coefficients.csv", header=["coef"])
         if run_test:
-            results[name] = evaluate(y.iloc[test], predict(name, model, X_test), threshold)
+            y_test = y.iloc[test]
+            test_scores = predict(name, model, X_test)
+            results[name] = evaluate(y_test, test_scores, threshold)
+
+            if name == "rf":
+                metrics = results[name]
+                fpr, tpr, _ = roc_curve(y_test, test_scores)
+                precision, recall, _ = precision_recall_curve(y_test, test_scores)
+
+                fig, (ax_roc, ax_pr) = plt.subplots(
+                    1, 2, figsize=(8, 3.4), layout="constrained"
+                )
+
+                ax_roc.plot(
+                    fpr, tpr, label=f"Random forest (AUC = {metrics['test_roc_auc']:.4f})"
+                )
+                ax_roc.plot([0, 1], [0, 1], "--", color="0.5", linewidth=1)
+                ax_roc.set(
+                    title="ROC curve — test set",
+                    xlabel="False positive rate",
+                    ylabel="True positive rate",
+                    xlim=(0, 1),
+                    ylim=(0, 1.02),
+                )
+                ax_roc.legend(loc="lower right", fontsize=8)
+
+                prevalence = metrics["prevalence"]
+                ax_pr.plot(
+                    recall, precision, label=f"Random forest (AP = {metrics['test_ap']:.4f})"
+                )
+                ax_pr.axhline(
+                    prevalence, linestyle="--", color="0.5", linewidth=1,
+                    label=f"Positive fraction = {prevalence:.4f}",
+                )
+                ax_pr.set(
+                    title="Precision–recall curve — test set",
+                    xlabel="Recall",
+                    ylabel="Precision",
+                    xlim=(0, 1),
+                    ylim=(0, 1.02),
+                )
+                ax_pr.legend(loc="lower left", fontsize=8)
+
+                figure_path = out / "roc-pr.png"
+                fig.savefig(figure_path, dpi=300, bbox_inches="tight")
+                plt.close(fig)
+                print(f"Saved ROC and precision–recall curves to {figure_path}")
+
 
     if run_test:
         summary = summary.join(pd.DataFrame.from_dict(results, orient="index"))
