@@ -1,22 +1,22 @@
 {
     "model": "Random Forest",
-    "configuration": "+ mutual information k=15",
+    "configuration": "RF optimal",
     "parameters": {
         "n_estimators": 200,
         "max_depth": 5,
-        "min_samples_leaf": 20,
+        "min_samples_leaf": 5,
         "max_features": "sqrt",
-        "select_k": 15,
         "class_weight": null
     },
-    "threshold": 0.39,
+    "threshold": 0.36,
     "threshold_criterion": "f1",
     "calibration": null,
     "random_state": 0,
     "horizon": 7,
     "use_groups": [
         "mucus",
-        "symptoms"
+        "symptoms",
+        "temperature"
     ],
     "test_fold": 0,
     "features": [
@@ -32,6 +32,9 @@
         "cramps_last3",
         "headache_last3",
         "tender_breasts_last3",
+        "temp_valid",
+        "temp_rel",
+        "temp_change_3d",
         "cervical_mucus_quality"
     ],
     "numeric_features": [
@@ -46,7 +49,10 @@
         "tender_breasts",
         "cramps_last3",
         "headache_last3",
-        "tender_breasts_last3"
+        "tender_breasts_last3",
+        "temp_valid",
+        "temp_rel",
+        "temp_change_3d"
     ],
     "categorical_features": [
         "cervical_mucus_quality"
